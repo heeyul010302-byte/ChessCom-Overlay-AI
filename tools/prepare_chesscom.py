@@ -64,6 +64,9 @@ def main(root: Path):
     # The reference screenshots are 709x1536; the board begins at y=362-363 px.
     prefs = new_dir / "OverlayPrefs.kt"
     p = prefs.read_text(encoding="utf-8")
+    if "ORIENTATION_AUTO" in p:
+        print("Existing orientation preference API found:")
+        print(p)
     p = p.replace('private const val FILE = "chess_overlay"', 'private const val FILE = "chesscom_overlay"')
     p = p.replace('private const val KEY_TURN_MODE = "turn_mode"',
                   'private const val KEY_TURN_MODE = "turn_mode"\n    private const val KEY_WHITE_BOTTOM = "white_bottom"')
@@ -114,20 +117,15 @@ def main(root: Path):
             refreshOrientationLabel()
         })
 '''
-    if "OverlayPrefs.setWhiteAtBottom(this@SettingsActivity, next)" not in a:
-        # The archive has changed SettingsActivity layouts over time. Attach the toggle
-        # to whichever LinearLayout is passed to setContentView, without assuming its name.
+    # The newer archive already has an automatic/white-bottom/black-bottom segmented control.
+    # Do not add a duplicate control when that existing UI is present.
+    if "OverlayPrefs.boardOrientation(this)" not in a and "OverlayPrefs.setWhiteAtBottom(this@SettingsActivity, next)" not in a:
         container_match = re.search(r"(?m)^([ \\t]*)setContentView\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)", a)
-        if container_match:
-            container = container_match.group(2)
-            indent = container_match.group(1)
-            button = orientation_button.replace("root.addView(", container + ".addView(", 1)
-            if indent != "        ":
-                button = "".join((indent + line[8:] if line.startswith("        ") else line)
-                                 for line in button.splitlines(keepends=True))
-            a = a[:container_match.start()] + button + a[container_match.start():]
-        else:
-            raise RuntimeError("Could not locate SettingsActivity content container. Source preview:\\n" + a[:5000])
+        if not container_match:
+            raise RuntimeError("SettingsActivity has no supported content container.")
+        container = container_match.group(2)
+        button = orientation_button.replace("root.addView(", container + ".addView(", 1)
+        a = a[:container_match.start()] + button + a[container_match.start():]
     settings_ui.write_text(a, encoding="utf-8")
 
     main = new_dir / "MainActivity.kt"
