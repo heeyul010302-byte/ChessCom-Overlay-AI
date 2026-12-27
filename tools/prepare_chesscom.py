@@ -115,14 +115,19 @@ def main(root: Path):
         })
 '''
     if "OverlayPrefs.setWhiteAtBottom(this@SettingsActivity, next)" not in a:
-        # Prefer the spinner anchor when present; otherwise insert just before the root view is set.
-        if "        root.addView(turnSpinner)\n" in a:
-            a = a.replace("        root.addView(turnSpinner)\n",
-                          "        root.addView(turnSpinner)\n" + orientation_button, 1)
+        # The archive has changed SettingsActivity layouts over time. Attach the toggle
+        # to whichever LinearLayout is passed to setContentView, without assuming its name.
+        container_match = re.search(r"(?m)^([ \\t]*)setContentView\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)", a)
+        if container_match:
+            container = container_match.group(2)
+            indent = container_match.group(1)
+            button = orientation_button.replace("root.addView(", container + ".addView(", 1)
+            if indent != "        ":
+                button = "".join((indent + line[8:] if line.startswith("        ") else line)
+                                 for line in button.splitlines(keepends=True))
+            a = a[:container_match.start()] + button + a[container_match.start():]
         else:
-            a = require_replace(a, "        setContentView(root)\n",
-                                orientation_button + "        setContentView(root)\n",
-                                "orientation setting button fallback")
+            raise RuntimeError("Could not locate SettingsActivity content container. Source preview:\\n" + a[:5000])
     settings_ui.write_text(a, encoding="utf-8")
 
     main = new_dir / "MainActivity.kt"
