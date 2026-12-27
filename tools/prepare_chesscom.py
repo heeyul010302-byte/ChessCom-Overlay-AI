@@ -95,6 +95,11 @@ def main(root: Path):
     settings_ui = new_dir / "SettingsActivity.kt"
     a = settings_ui.read_text(encoding="utf-8")
     a = a.replace("0.362f", "0.236f").replace("0.327f", "0.236f")
+    # Keep the SeekBar's initial progress formula inverse to its refresh() value.
+    a = a.replace(
+        "progress = (((OverlayPrefs.boardTop(this@SettingsActivity, mode) - 0.20f) / 0.25f) * 250).toInt().coerceIn(0, 250)",
+        "progress = ((OverlayPrefs.boardTop(this@SettingsActivity, mode) - 0.10f) * 500f).toInt().coerceIn(0, 250)"
+    )
     a = a.replace("두 가지 Chess.com 화면 배치에 맞춘 초기값이야.",
                   "Chess.com 모바일 보드 위치를 기준으로 한 초기값이야.")
     a = a.replace("((OverlayPrefs.boardTop(this@SettingsActivity, mode) - 0.20f) / 0.30f) * 300",
