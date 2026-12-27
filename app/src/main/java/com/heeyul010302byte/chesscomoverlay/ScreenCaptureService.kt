@@ -133,13 +133,14 @@ class ScreenCaptureService : Service() {
             val chessComDetected = try {
                 ChessComBoardDetector.detect(frame)
             } catch (t: Throwable) {
-                android.util.Log.w("CHESSCOM", "Chess.com board detection failed; using the existing detector", t)
+                AppLogger.w("CHESSCOM", "Chess.com 체크무늬 보드 검출 예외 · 기존 위치 검출로 전환", t)
                 null
             }
             val corners = if (chessComDetected != null) {
-                android.util.Log.i("CHESSCOM", "Chess.com board detected · top=" + chessComDetected.top + " · size=" + chessComDetected.size + " · score=" + chessComDetected.score)
+                AppLogger.d("CHESSCOM", "보드 검출 후보 확정 · top=${chessComDetected.top} · size=${chessComDetected.size} · score=${chessComDetected.score}")
                 chessComDetected.points
             } else {
+                AppLogger.w("CHESSCOM", "체커보드 검출 실패 · 수동 위치/YOLO fallback 사용 · frame=${frame.width}×${frame.height}")
                 val preset = presetCorners(frame, prefsMode)
                 if (OverlayPrefs.autoCorners(this)) {
                     try {
@@ -165,7 +166,12 @@ class ScreenCaptureService : Service() {
             val now = SystemClock.elapsedRealtime()
             if (now - lastDiagnosticLogAt >= 15_000L) {
                 lastDiagnosticLogAt = now
-                AppLogger.i("PIPELINE", "프레임 처리 정상 · 화면=${frame.width}×${frame.height} · 모드=${if (prefsMode == OverlayPrefs.MODE_AI) "AI" else "사람"} · 자동모서리=${OverlayPrefs.autoCorners(this)} · 기물칸=$occupied/64 · 인식=${classified.inferenceMs}ms")
+                AppLogger.i(
+                    "PIPELINE",
+                    "프레임 처리 정상 · 화면=${frame.width}×${frame.height} · 모드=${if (prefsMode == OverlayPrefs.MODE_AI) "AI" else "사람"}" +
+                        " · 보드=${chessComDetected?.let { "Chess.com top=${it.top}, score=${"%.2f".format(java.util.Locale.US, it.score)}" } ?: "fallback"}" +
+                        " · 자동모서리=${OverlayPrefs.autoCorners(this)} · 기물칸=$occupied/64 · 인식=${classified.inferenceMs}ms"
+                )
             }
 
             stage = "FEN 및 현재 차례 계산"
