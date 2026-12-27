@@ -1,0 +1,7 @@
+Stockfish Engine Notice
+
+이 프로젝트의 Stockfish 실행 파일은 사용자가 별도 빌드 스크립트를 통해 공식 Stockfish 소스에서 생성하도록 구성되어 있습니다.
+Stockfish는 GNU General Public License version 3 (GPLv3)로 배포됩니다.
+실행 파일을 APK에 포함하여 배포하는 경우 GPLv3의 소스 코드 제공 및 라이선스 고지 의무를 확인하고 준수해야 합니다.
+공식 프로젝트: https://github.com/official-stockfish/Stockfish
+빌드 문서: https://official-stockfish.github.io/docs/stockfish-wiki/Compiling-from-source.html
