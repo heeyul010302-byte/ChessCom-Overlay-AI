@@ -55,7 +55,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         AppLogger.init(this)
         AppLogger.i("OVERLAY", "플로팅 오버레이 서비스 생성")
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        prefs = getSharedPreferences("chess_overlay", MODE_PRIVATE)
+        prefs = getSharedPreferences("chesscom_overlay", MODE_PRIVATE)
         prefs.registerOnSharedPreferenceChangeListener(this)
         createAnalysisView()
         createBubble()
@@ -436,6 +436,21 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; style = Paint.Style.FILL }
         private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFF1FFE8.toInt(); textSize = dp(14).toFloat(); typeface = Typeface.DEFAULT_BOLD
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val metrics = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(metrics)
+            val location = IntArray(2)
+            getLocationOnScreen(location)
+            val mode = OverlayPrefs.mode(context)
+            AppLogger.i(
+                "GUIDE",
+                "위치 가이드 좌표계 · view=${w}×${h} · realDisplay=${metrics.widthPixels}×${metrics.heightPixels}" +
+                    " · origin=${location[0]},${location[1]} · savedTop=${OverlayPrefs.boardTop(context, mode)}"
+            )
         }
 
         override fun onDraw(canvas: Canvas) {
