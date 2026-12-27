@@ -1,10 +1,6 @@
 name: Import Chess.com Android baseline
 
 on:
-  push:
-    paths:
-      - ".github/workflows/import-baseline.yml"
-      - "tools/prepare_chesscom.py"
   workflow_dispatch:
 
 permissions:
