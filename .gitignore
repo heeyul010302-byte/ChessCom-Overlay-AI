@@ -1,6 +1,17 @@
+# Gradle / Android
 .gradle/
 **/build/
 local.properties
 .stockfish-build/
 *.iml
 .idea/
+.cxx/
+.externalNativeBuild/
+
+# Signing material: never commit release/debug keystores or passwords
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+keystore.properties
