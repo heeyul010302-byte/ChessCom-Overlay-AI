@@ -193,7 +193,7 @@ class SettingsActivity : Activity() {
         val label = PremiumUi.text(this, "", 12f, PremiumUi.INK, true)
         val seek = SeekBar(this).apply {
             max = 250
-            progress = (((OverlayPrefs.boardTop(this@SettingsActivity, mode) - 0.20f) / 0.25f) * 250).toInt().coerceIn(0, 250)
+            progress = ((OverlayPrefs.boardTop(this@SettingsActivity, mode) - 0.10f) * 500f).toInt().coerceIn(0, 250)
             progressTintList = ColorStateList.valueOf(PremiumUi.ACCENT_DARK)
             thumbTintList = ColorStateList.valueOf(PremiumUi.ACCENT_DARK)
         }
