@@ -1,0 +1,104 @@
+name: Import Chess.com Android baseline
+
+on:
+  push:
+    paths:
+      - ".github/workflows/import-baseline.yml"
+      - "tools/prepare_chesscom.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Refuse to overwrite an existing Android project
+        run: |
+          if [ -f app/build.gradle.kts ]; then
+            echo "::error::Android source is already imported. Refusing to overwrite."
+            exit 1
+          fi
+
+      - name: Download archived Android core and Chess.com detector patch
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/chess-base"
+          curl -fsSL \
+            "https://raw.githubusercontent.com/heeyul010302-byte/Duolingo-Chess-hack/feb5da71aeabdef5f131717341f7a8538707bf83/ChessOverlayAndroid_0.4_build_candidate.zip" \
+            -o "$RUNNER_TEMP/chess-base.zip"
+          unzip -q "$RUNNER_TEMP/chess-base.zip" -d "$RUNNER_TEMP/chess-base"
+          curl -fsSL \
+            "https://raw.githubusercontent.com/heeyul010302-byte/Duolingo-Chess-hack/2172add81c56074d42a44f5ac33ca15d993c5993/.github/updater/patch_chesscom.py" \
+            -o "$RUNNER_TEMP/patch_chesscom.py"
+          python3 "$RUNNER_TEMP/patch_chesscom.py" "$RUNNER_TEMP/chess-base/work_v3"
+          python3 tools/prepare_chesscom.py "$RUNNER_TEMP/chess-base/work_v3"
+
+      - name: Commit the independent Android project
+        run: |
+          set -euo pipefail
+          rsync -a "$RUNNER_TEMP/chess-base/work_v3/" ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No import changes detected."
+          else
+            git commit -m "Import independent Chess.com Android app"
+            git push
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-35" \
+                     "build-tools;35.0.0" \
+                     "ndk;27.2.12479018"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Stockfish ARM64
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          bash tools/build_stockfish_arm64.sh
+
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK package identity
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | \
+            grep -F "package: name='com.heeyul010302byte.chesscomoverlay'" >/dev/null
+          sha256sum "$APK"
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChessCom-Overlay-AI-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
