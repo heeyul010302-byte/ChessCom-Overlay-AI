@@ -115,9 +115,14 @@ def main(root: Path):
         })
 '''
     if "OverlayPrefs.setWhiteAtBottom(this@SettingsActivity, next)" not in a:
-        a = require_replace(a, "        root.addView(turnSpinner)\n",
-                            "        root.addView(turnSpinner)\n" + orientation_button,
-                            "orientation setting button")
+        # Prefer the spinner anchor when present; otherwise insert just before the root view is set.
+        if "        root.addView(turnSpinner)\n" in a:
+            a = a.replace("        root.addView(turnSpinner)\n",
+                          "        root.addView(turnSpinner)\n" + orientation_button, 1)
+        else:
+            a = require_replace(a, "        setContentView(root)\n",
+                                orientation_button + "        setContentView(root)\n",
+                                "orientation setting button fallback")
     settings_ui.write_text(a, encoding="utf-8")
 
     main = new_dir / "MainActivity.kt"
