@@ -280,6 +280,22 @@ class ChessInferenceEngine(context: Context) : AutoCloseable {
             val confidence = (1.0 / sum).toFloat()
             pieces.add(classes[bestIndex]); confidences.add(confidence)
         }
+
+        // Keep the recognizer's raw decisions visible while collecting a Chess.com-specific
+        // validation set. Do not silently convert low-confidence pieces to empty squares yet:
+        // the rejection threshold must be calibrated against labelled Chess.com crops.
+        val distribution = classes.mapNotNull { label ->
+            val count = pieces.count { it == label }
+            if (count == 0) null else "$label=$count"
+        }.joinToString(" ")
+        val lowConfidence = confidences.count { it < 0.55f }
+        val weakest = confidences.indices.sortedBy { confidences[it] }.take(8).joinToString(",") { index ->
+            "r${index / 8 + 1}c${index % 8 + 1}:${pieces[index]}=${"%.2f".format(java.util.Locale.US, confidences[index])}"
+        }
+        AppLogger.i(
+            "ONNX-PIECE",
+            "기물 분류 분포 · $distribution · 낮은 신뢰도(<0.55)=$lowConfidence/64 · 평균=${"%.2f".format(java.util.Locale.US, confidences.average())} · 최저=$weakest"
+        )
         return PieceResult(pieces, confidences, System.currentTimeMillis() - started)
     }
 
