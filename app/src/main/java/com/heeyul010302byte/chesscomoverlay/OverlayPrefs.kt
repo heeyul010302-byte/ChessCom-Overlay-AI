@@ -71,7 +71,7 @@ object OverlayPrefs {
     fun lastWhiteAtBottom(context: Context, mode: Int): Boolean = when (boardOrientation(context)) {
         ORIENTATION_WHITE_BOTTOM -> true
         ORIENTATION_BLACK_BOTTOM -> false
-        else -> prefs(context).getBoolean(KEY_LAST_WHITE_BOTTOM, whiteAtBottom(mode))
+        else -> prefs(context).getBoolean(KEY_LAST_WHITE_BOTTOM, whiteAtBottom(context))
     }
 
     /** Resolve auto orientation from the colors occupying the lower four screen ranks. */
