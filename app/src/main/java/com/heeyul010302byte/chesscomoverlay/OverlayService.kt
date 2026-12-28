@@ -61,12 +61,31 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         createBubble()
         updateGuide()
         updateMiniBoard()
+        connectCaptureVisibility()
         val filter = IntentFilter(ChessSignals.ACTION_ANALYSIS)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(analysisReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(analysisReceiver, filter)
+        }
+    }
+
+    private fun connectCaptureVisibility() {
+        OverlayCaptureGate.attach { visible, completed ->
+            val applyVisibility = {
+                val visibility = if (visible) View.VISIBLE else View.GONE
+                analysisView?.visibility = visibility
+                guideView?.visibility = visibility
+                bubbleRoot?.visibility = visibility
+                miniBoardView?.visibility = visibility
+                completed()
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                applyVisibility()
+            } else {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { applyVisibility() }
+            }
         }
     }
 
@@ -145,7 +164,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -329,7 +349,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             val view = MiniChessboardView(this)
             miniBoardView = view
             val p = WindowManager.LayoutParams(
-                dp(156), dp(184),
+                dp(140), dp(160),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -338,7 +358,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
                 x = dp(8)
-                y = dp(54)
+                y = dp(8)
             }
             try {
                 wm.addView(view, p)
@@ -411,6 +431,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     override fun onDestroy() {
+        OverlayCaptureGate.setVisible(true) {}
+        OverlayCaptureGate.detach()
         prefs.unregisterOnSharedPreferenceChangeListener(this)
         try { unregisterReceiver(analysisReceiver) } catch (_: Exception) { }
         try { bubbleRoot?.let { wm.removeView(it) } } catch (_: Exception) { }
@@ -456,11 +478,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val mode = OverlayPrefs.mode(context)
-            val top = OverlayPrefs.boardTop(context, mode) * height
-            val side = minOf(width.toFloat() * OverlayPrefs.boardWidth(context), height.toFloat() - top).coerceAtLeast(1f)
-            val left = (width - side) / 2f
-            val right = left + side
-            val bottom = top + side
+            val board = BoardScreenGeometry.rectInView(this, context, mode)
+            val left = board.left
+            val top = board.top
+            val right = board.right
+            val bottom = board.bottom
             canvas.drawRect(left, top, right, bottom, line)
             for (i in 1..7) {
                 val x = left + (right - left) * i / 8f
