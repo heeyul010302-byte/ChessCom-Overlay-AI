@@ -38,7 +38,7 @@ class ChessInferenceEngine(context: Context) : AutoCloseable {
 
     init {
         val cornerFile = copyAsset("models/chess_corner_detector.onnx", "chess_corner_detector.onnx")
-        val pieceFile = copyAsset("models/piece_classifier_new.onnx", "piece_classifier_new.onnx")
+        val pieceFile = copyAsset("models/piece_classifier_single.onnx", "piece_classifier_single.onnx")
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
             setInterOpNumThreads(1)
@@ -76,7 +76,17 @@ class ChessInferenceEngine(context: Context) : AutoCloseable {
             message
         }
         val pieceOut = pieceSession.outputInfo[pieceOutputName]?.info as? ai.onnxruntime.TensorInfo
-        AppLogger.i("ONNX-PIECE", "출력 모델 shape=${pieceOut?.shape?.contentToString() ?: "확인 불가"}")
+            ?: error("기물 모델 출력 형식 확인 실패")
+        val pieceOutShape = pieceOut.shape
+        AppLogger.i("ONNX-PIECE", "출력 모델 shape=${pieceOutShape.contentToString()}")
+        val pieceOutputIsSupported = pieceOutShape.size == 2 &&
+            (pieceOutShape[0] == -1L || pieceOutShape[0] == 64L) &&
+            pieceOutShape[1] == 13L
+        require(pieceOutputIsSupported) {
+            val message = "기물 모델 출력 shape 불일치: ${pieceOutShape.contentToString()} (허용: [-1 또는 64, 13])"
+            AppLogger.e("ONNX-PIECE", message)
+            message
+        }
     }
 
     /**
