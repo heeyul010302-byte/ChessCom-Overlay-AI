@@ -349,7 +349,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             val view = MiniChessboardView(this)
             miniBoardView = view
             val p = WindowManager.LayoutParams(
-                dp(156), dp(184),
+                dp(140), dp(160),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -358,7 +358,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
                 x = dp(8)
-                y = dp(54)
+                y = dp(8)
             }
             try {
                 wm.addView(view, p)
