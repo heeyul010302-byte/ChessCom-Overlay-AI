@@ -39,6 +39,8 @@ class ScreenCaptureService : Service() {
     private var lastMove: String? = null
     private var lastScore: String = ""
     private var busy = false
+    @Volatile private var waitingForCleanFrame = false
+    @Volatile private var captureCleanFrame = false
     private var lastDiagnosticLogAt = 0L
     @Volatile private var released = false
 
@@ -100,20 +102,48 @@ class ScreenCaptureService : Service() {
             AppLogger.w("CAPTURE", "최신 화면 프레임 가져오기 실패", t)
             null
         } ?: return
-        if (busy || released) { image.close(); return }
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastFrameAt < 700L) { image.close(); return }
-        lastFrameAt = now
-        busy = true
-        try {
-            val bitmap = imageToBitmap(image)
+
+        if (released || busy) {
             image.close()
-            processFrame(bitmap)
-        } catch (t: Throwable) {
-            try { image.close() } catch (_: Exception) { }
-            AppLogger.e("CAPTURE", "화면 프레임 변환/처리 실패", t)
-            sendStatus("프레임 처리 오류: ${t.message}")
-            busy = false
+            return
+        }
+
+        // The first callback is only a trigger. Hide our own overlay windows, wait for
+        // the next clean display frame, copy it, then restore the UI before inference.
+        if (captureCleanFrame) {
+            captureCleanFrame = false
+            waitingForCleanFrame = false
+            busy = true
+            lastFrameAt = SystemClock.elapsedRealtime()
+            try {
+                val bitmap = imageToBitmap(image)
+                image.close()
+                OverlayCaptureGate.setVisible(true) {}
+                processFrame(bitmap)
+            } catch (t: Throwable) {
+                try { image.close() } catch (_: Exception) { }
+                OverlayCaptureGate.setVisible(true) {}
+                AppLogger.e("CAPTURE", "깨끗한 화면 프레임 처리 준비 실패", t)
+                sendStatus("프레임 처리 오류: ${t.message}")
+                busy = false
+            }
+            return
+        }
+
+        image.close()
+        val now = SystemClock.elapsedRealtime()
+        if (waitingForCleanFrame || now - lastFrameAt < 700L) return
+
+        waitingForCleanFrame = true
+        OverlayCaptureGate.setVisible(false) {
+            handler?.postDelayed({
+                if (!released) {
+                    captureCleanFrame = true
+                } else {
+                    waitingForCleanFrame = false
+                    OverlayCaptureGate.setVisible(true) {}
+                }
+            }, 40L)
         }
     }
 
@@ -297,6 +327,9 @@ class ScreenCaptureService : Service() {
     private fun releaseCapture(stopProjection: Boolean = true) {
         if (released) return
         released = true
+        waitingForCleanFrame = false
+        captureCleanFrame = false
+        OverlayCaptureGate.setVisible(true) {}
         try { virtualDisplay?.release() } catch (_: Exception) { }
         virtualDisplay = null
         try { reader?.setOnImageAvailableListener(null, null) } catch (_: Exception) { }
