@@ -44,9 +44,10 @@ class AnalysisOverlayView(context: Context) : View(context) {
             return
         }
         val mode = OverlayPrefs.mode(context)
-        val top = OverlayPrefs.boardTop(context, mode) * height
-        val side = min(width.toFloat() * OverlayPrefs.boardWidth(context), height.toFloat() - top).coerceAtLeast(1f)
-        val left = (width - side) / 2f
+        val board = BoardScreenGeometry.rectInView(this, context, mode)
+        val left = board.left
+        val top = board.top
+        val side = board.width()
         val start = squareCenter(move.substring(0, 2), whiteAtBottom, left, top, side) ?: return
         val end = squareCenter(move.substring(2, 4), whiteAtBottom, left, top, side) ?: return
 
