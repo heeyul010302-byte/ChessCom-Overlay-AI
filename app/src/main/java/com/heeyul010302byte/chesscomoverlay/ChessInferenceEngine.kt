@@ -38,7 +38,7 @@ class ChessInferenceEngine(context: Context) : AutoCloseable {
 
     init {
         val cornerFile = copyAsset("models/chess_corner_detector.onnx", "chess_corner_detector.onnx")
-        val pieceFile = copyAsset("models/piece_classifier_new.onnx", "piece_classifier_new.onnx")
+        val pieceFile = copyAsset("models/piece_classifier_single.onnx", "piece_classifier_single.onnx")
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
             setInterOpNumThreads(1)
