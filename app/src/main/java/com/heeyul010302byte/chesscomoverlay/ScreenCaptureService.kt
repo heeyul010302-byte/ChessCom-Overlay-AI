@@ -239,7 +239,6 @@ class ScreenCaptureService : Service() {
             AppLogger.i("FEN", "보드 방향=${if (position.whiteAtBottom) "백 아래쪽" else "흑 아래쪽"} · 차례=${position.turn} · FEN=${position.fen}")
             if (position.fen == lastFen) {
                 sendAnalysis(lastMove, lastScore, if (lastMove != null) "추천 수 $lastMove · $lastScore" else "분석 대기", whiteAtBottom, prefsMode, classified.pieces)
-                sendAnalysis(lastMove, lastScore, if (lastMove != null) "추천 수 $lastMove · $lastScore" else "분석 대기", whiteAtBottom, prefsMode, classified.pieces)
                 return
             }
 
