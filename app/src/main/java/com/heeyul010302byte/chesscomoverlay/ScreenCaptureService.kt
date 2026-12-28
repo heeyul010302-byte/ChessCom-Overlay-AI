@@ -41,6 +41,8 @@ class ScreenCaptureService : Service() {
     private var busy = false
     @Volatile private var waitingForCleanFrame = false
     @Volatile private var captureCleanFrame = false
+    @Volatile private var cleanCaptureRequested = false
+    @Volatile private var cleanCaptureRetryAfter = 0L
     private var lastDiagnosticLogAt = 0L
     @Volatile private var released = false
 
@@ -108,21 +110,23 @@ class ScreenCaptureService : Service() {
             return
         }
 
-        // The first callback is only a trigger. Hide our own overlay windows, wait for
-        // the next clean display frame, copy it, then restore the UI before inference.
+        // A clean frame is captured only as a fallback after board validation fails
+        // on an ordinary frame. Most refreshes therefore keep every overlay visible.
         if (captureCleanFrame) {
             captureCleanFrame = false
             waitingForCleanFrame = false
+            cleanCaptureRequested = false
             busy = true
             lastFrameAt = SystemClock.elapsedRealtime()
             try {
                 val bitmap = imageToBitmap(image)
                 image.close()
                 OverlayCaptureGate.setVisible(true) {}
-                processFrame(bitmap)
+                processFrame(bitmap, isCleanCapture = true)
             } catch (t: Throwable) {
                 try { image.close() } catch (_: Exception) { }
                 OverlayCaptureGate.setVisible(true) {}
+                cleanCaptureRetryAfter = SystemClock.elapsedRealtime() + 5_000L
                 AppLogger.e("CAPTURE", "깨끗한 화면 프레임 처리 준비 실패", t)
                 sendStatus("프레임 처리 오류: ${t.message}")
                 busy = false
@@ -130,24 +134,50 @@ class ScreenCaptureService : Service() {
             return
         }
 
-        image.close()
-        val now = SystemClock.elapsedRealtime()
-        if (waitingForCleanFrame || now - lastFrameAt < 700L) return
+        if (waitingForCleanFrame) {
+            image.close()
+            return
+        }
 
-        waitingForCleanFrame = true
-        OverlayCaptureGate.setVisible(false) {
-            handler?.postDelayed({
-                if (!released) {
-                    captureCleanFrame = true
-                } else {
-                    waitingForCleanFrame = false
-                    OverlayCaptureGate.setVisible(true) {}
-                }
-            }, 40L)
+        val now = SystemClock.elapsedRealtime()
+        if (cleanCaptureRequested && now >= cleanCaptureRetryAfter) {
+            image.close()
+            waitingForCleanFrame = true
+            OverlayCaptureGate.setVisible(false) {
+                handler?.postDelayed({
+                    if (!released) {
+                        captureCleanFrame = true
+                    } else {
+                        waitingForCleanFrame = false
+                        OverlayCaptureGate.setVisible(true) {}
+                    }
+                }, 40L)
+            }
+            return
+        }
+
+        if (now - lastFrameAt < 700L) {
+            image.close()
+            return
+        }
+
+        // Normal path: capture and analyse with the floating icon, guide and mini board
+        // left on screen. The overlays are hidden only if FEN validation asks for a retry.
+        lastFrameAt = now
+        busy = true
+        try {
+            val bitmap = imageToBitmap(image)
+            image.close()
+            processFrame(bitmap, isCleanCapture = false)
+        } catch (t: Throwable) {
+            try { image.close() } catch (_: Exception) { }
+            AppLogger.e("CAPTURE", "화면 프레임 변환/처리 실패", t)
+            sendStatus("프레임 처리 오류: ${t.message}")
+            busy = false
         }
     }
 
-    private fun processFrame(frame: Bitmap) {
+    private fun processFrame(frame: Bitmap, isCleanCapture: Boolean) {
         var stage = "분석 준비"
         try {
             stage = "화면 설정 읽기"
@@ -190,8 +220,6 @@ class ScreenCaptureService : Service() {
             // Resolve board orientation from piece colors, independently of the AI/Human
             // screen-position preset. The same resolved direction is used for FEN and overlays.
             val whiteAtBottom = OverlayPrefs.resolveWhiteAtBottom(this, classified.pieces, prefsMode)
-            // Publish recognized pieces as soon as orientation has been resolved.
-            sendAnalysis(null, "", "기물 인식 완료 · 분석 중", whiteAtBottom, prefsMode, classified.pieces)
             val occupied = classified.pieces.count { it != "empty" }
             val now = SystemClock.elapsedRealtime()
             if (now - lastDiagnosticLogAt >= 15_000L) {
@@ -206,8 +234,11 @@ class ScreenCaptureService : Service() {
 
             stage = "FEN 및 현재 차례 계산"
             val position = ChessFen.fromScreenPieces(classified.pieces, whiteAtBottom, OverlayPrefs.turnMode(this))
+            cleanCaptureRequested = false
+            cleanCaptureRetryAfter = 0L
             AppLogger.i("FEN", "보드 방향=${if (position.whiteAtBottom) "백 아래쪽" else "흑 아래쪽"} · 차례=${position.turn} · FEN=${position.fen}")
             if (position.fen == lastFen) {
+                sendAnalysis(lastMove, lastScore, if (lastMove != null) "추천 수 $lastMove · $lastScore" else "분석 대기", whiteAtBottom, prefsMode, classified.pieces)
                 sendAnalysis(lastMove, lastScore, if (lastMove != null) "추천 수 $lastMove · $lastScore" else "분석 대기", whiteAtBottom, prefsMode, classified.pieces)
                 return
             }
@@ -225,12 +256,29 @@ class ScreenCaptureService : Service() {
             AppLogger.i("STOCKFISH", "분석 완료 · bestMove=${result.bestMove} · score=${result.score} · 인식 기물=$occupied/64")
         } catch (t: Throwable) {
             AppLogger.e("PIPELINE", "체스 분석 실패 · 단계=$stage · 화면=${frame.width}×${frame.height} · 모드=${OverlayPrefs.mode(this)} · 자동모서리=${OverlayPrefs.autoCorners(this)}", t)
+            val mode = OverlayPrefs.mode(this)
+            if (stage == "FEN 및 현재 차례 계산" && !isCleanCapture &&
+                SystemClock.elapsedRealtime() >= cleanCaptureRetryAfter
+            ) {
+                cleanCaptureRequested = true
+                AppLogger.w("CAPTURE", "오버레이가 포함된 화면의 보드 검증 실패 · 다음 프레임에서 오버레이 없이 재인식")
+                sendAnalysis(
+                    null, "",
+                    "기물 인식 보정 중 · 잠시 후 다시 분석합니다",
+                    OverlayPrefs.lastWhiteAtBottom(this, mode), mode
+                )
+                return
+            }
+            if (isCleanCapture) {
+                cleanCaptureRequested = false
+                cleanCaptureRetryAfter = SystemClock.elapsedRealtime() + 5_000L
+                AppLogger.w("CAPTURE", "깨끗한 화면에서도 보드 검증 실패 · 5초 후 재시도")
+            }
             val message = when {
                 t.message?.contains("Stockfish") == true ->
                     "Stockfish 엔진이 준비되지 않았습니다. README의 ARM64 엔진 빌드 단계를 확인하세요."
                 else -> t.message ?: "알 수 없는 분석 오류"
             }
-            val mode = OverlayPrefs.mode(this)
             sendAnalysis(null, "", message, OverlayPrefs.lastWhiteAtBottom(this, mode), mode)
         } finally {
             frame.recycle()
@@ -329,6 +377,7 @@ class ScreenCaptureService : Service() {
         released = true
         waitingForCleanFrame = false
         captureCleanFrame = false
+        cleanCaptureRequested = false
         OverlayCaptureGate.setVisible(true) {}
         try { virtualDisplay?.release() } catch (_: Exception) { }
         virtualDisplay = null
