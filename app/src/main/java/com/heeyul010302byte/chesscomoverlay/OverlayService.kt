@@ -461,11 +461,11 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val mode = OverlayPrefs.mode(context)
-            val top = OverlayPrefs.boardTop(context, mode) * height
-            val side = minOf(width.toFloat() * OverlayPrefs.boardWidth(context), height.toFloat() - top).coerceAtLeast(1f)
-            val left = (width - side) / 2f
-            val right = left + side
-            val bottom = top + side
+            val board = BoardScreenGeometry.rectInView(this, context, mode)
+            val left = board.left
+            val top = board.top
+            val right = board.right
+            val bottom = board.bottom
             canvas.drawRect(left, top, right, bottom, line)
             for (i in 1..7) {
                 val x = left + (right - left) * i / 8f
