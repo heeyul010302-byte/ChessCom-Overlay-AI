@@ -61,12 +61,31 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         createBubble()
         updateGuide()
         updateMiniBoard()
+        connectCaptureVisibility()
         val filter = IntentFilter(ChessSignals.ACTION_ANALYSIS)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(analysisReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(analysisReceiver, filter)
+        }
+    }
+
+    private fun connectCaptureVisibility() {
+        OverlayCaptureGate.attach { visible, completed ->
+            val applyVisibility = {
+                val visibility = if (visible) View.VISIBLE else View.INVISIBLE
+                analysisView?.visibility = visibility
+                guideView?.visibility = visibility
+                bubbleRoot?.visibility = visibility
+                miniBoardView?.visibility = visibility
+                completed()
+            }
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                applyVisibility()
+            } else {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { applyVisibility() }
+            }
         }
     }
 
@@ -81,8 +100,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START }
         wm.addView(analysisView, p)
@@ -147,8 +165,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -336,8 +353,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
@@ -389,8 +405,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
             ).apply { gravity = Gravity.TOP or Gravity.START }
             try {
@@ -416,6 +431,8 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     override fun onDestroy() {
+        OverlayCaptureGate.setVisible(true) {}
+        OverlayCaptureGate.detach()
         prefs.unregisterOnSharedPreferenceChangeListener(this)
         try { unregisterReceiver(analysisReceiver) } catch (_: Exception) { }
         try { bubbleRoot?.let { wm.removeView(it) } } catch (_: Exception) { }
