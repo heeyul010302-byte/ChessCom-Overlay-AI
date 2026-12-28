@@ -93,15 +93,95 @@ object ChessComBoardDetector {
         // Chess.com green/beige tile contrast is normally far above this threshold.
         if (bestTop < 0 || bestScore < 45f) return null
 
+        // The checkerboard samples are taken 8% inside each square to avoid pieces.
+        // That makes the coarse score plateau slightly above the true outer edge.
+        // Refine the top edge against the alternating tile colours before cropping.
+        val refinedTop = refineTop(pixels, width, height, bestTop, side)
+        if (refinedTop != bestTop) {
+            AppLogger.d(
+                "CHESSCOM",
+                "보드 상단 정밀 보정 · 후보=$bestTop · 실제=$refinedTop · 보정=${refinedTop - bestTop}px"
+            )
+        }
+
         val right = (width - 1).toFloat()
-        val bottom = (bestTop + side - 1).coerceAtMost(height - 1).toFloat()
+        val bottom = (refinedTop + side - 1).coerceAtMost(height - 1).toFloat()
         val points = listOf(
-            ChessInferenceEngine.Point(0f, bestTop.toFloat()),
-            ChessInferenceEngine.Point(right, bestTop.toFloat()),
+            ChessInferenceEngine.Point(0f, refinedTop.toFloat()),
+            ChessInferenceEngine.Point(right, refinedTop.toFloat()),
             ChessInferenceEngine.Point(right, bottom),
             ChessInferenceEngine.Point(0f, bottom)
         )
-        return Detection(points, (bestScore / 200f).coerceIn(0f, 1f), bestTop, side)
+        return Detection(points, (bestScore / 200f).coerceIn(0f, 1f), refinedTop, side)
+    }
+
+    /**
+     * Finds the first real board row near the coarse candidate.
+     * Expected tile colours are estimated from the 64 squares; the first scanline
+     * with the alternating pattern across most of the screen is the real top edge.
+     */
+    private fun refineTop(
+        pixels: IntArray,
+        width: Int,
+        height: Int,
+        candidateTop: Int,
+        side: Int
+    ): Int {
+        val reds = Array(2) { IntArray(32) }
+        val greens = Array(2) { IntArray(32) }
+        val blues = Array(2) { IntArray(32) }
+        val counts = IntArray(2)
+        val samples = IntArray(4)
+        val scratch = IntArray(4)
+
+        for (row in 0 until 8) {
+            for (col in 0 until 8) {
+                var sampleIndex = 0
+                for (oy in offsets) {
+                    for (ox in offsets) {
+                        val x = ((col + ox) * side / 8f).toInt().coerceIn(0, width - 1)
+                        val y = (candidateTop + (row + oy) * side / 8f).toInt().coerceIn(0, height - 1)
+                        samples[sampleIndex++] = pixels[y * width + x]
+                    }
+                }
+                val parity = (row + col) and 1
+                val index = counts[parity]++
+                reds[parity][index] = medianChannel(samples, 16, scratch)
+                greens[parity][index] = medianChannel(samples, 8, scratch)
+                blues[parity][index] = medianChannel(samples, 0, scratch)
+            }
+        }
+
+        val palette = IntArray(2)
+        for (parity in 0..1) {
+            reds[parity].sort()
+            greens[parity].sort()
+            blues[parity].sort()
+            val r = (reds[parity][15] + reds[parity][16]) / 2
+            val g = (greens[parity][15] + greens[parity][16]) / 2
+            val b = (blues[parity][15] + blues[parity][16]) / 2
+            palette[parity] = (r shl 16) or (g shl 8) or b
+        }
+        if (colorDistance(palette[0], palette[1]) < 45f) return candidateTop
+
+        val radius = (side * 0.025f).toInt().coerceAtLeast(6)
+        val start = (candidateTop - radius).coerceAtLeast(0)
+        val end = (candidateTop + radius).coerceAtMost(height - 1)
+        val stride = (width / 360).coerceAtLeast(1)
+        for (y in start..end) {
+            var matches = 0
+            var total = 0
+            var x = 0
+            while (x < width) {
+                val col = (x * 8 / side).coerceIn(0, 7)
+                val pixel = pixels[y * width + x] and 0x00FFFFFF
+                if (colorDistance(pixel, palette[col and 1]) <= 48f) matches++
+                total++
+                x += stride
+            }
+            if (total > 0 && matches.toFloat() / total >= 0.55f) return y
+        }
+        return candidateTop
     }
 
     private fun medianChannel(colors: IntArray, shift: Int, scratch: IntArray): Int {
