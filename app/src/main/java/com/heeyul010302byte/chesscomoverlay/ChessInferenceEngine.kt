@@ -10,6 +10,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.io.File
+import java.security.MessageDigest
 import java.nio.FloatBuffer
 import kotlin.math.abs
 import kotlin.math.max
@@ -37,7 +38,7 @@ class ChessInferenceEngine(context: Context) : AutoCloseable {
 
     init {
         val cornerFile = copyAsset("models/chess_corner_detector.onnx", "chess_corner_detector.onnx")
-        val pieceFile = copyAsset("models/piece_classifier_new.onnx", "piece_classifier_new.onnx")
+        val pieceFile = copyAsset("models/piece_classifier_single.onnx", "piece_classifier_single.onnx")
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
             setInterOpNumThreads(1)
@@ -75,14 +76,80 @@ class ChessInferenceEngine(context: Context) : AutoCloseable {
             message
         }
         val pieceOut = pieceSession.outputInfo[pieceOutputName]?.info as? ai.onnxruntime.TensorInfo
-        AppLogger.i("ONNX-PIECE", "출력 모델 shape=${pieceOut?.shape?.contentToString() ?: "확인 불가"}")
+            ?: error("기물 모델 출력 형식 확인 실패")
+        val pieceOutShape = pieceOut.shape
+        AppLogger.i("ONNX-PIECE", "출력 모델 shape=${pieceOutShape.contentToString()}")
+        val pieceOutputIsSupported = pieceOutShape.size == 2 &&
+            (pieceOutShape[0] == -1L || pieceOutShape[0] == 64L) &&
+            pieceOutShape[1] == 13L
+        require(pieceOutputIsSupported) {
+            val message = "기물 모델 출력 shape 불일치: ${pieceOutShape.contentToString()} (허용: [-1 또는 64, 13])"
+            AppLogger.e("ONNX-PIECE", message)
+            message
+        }
     }
 
+    /**
+     * Keep the private model cache synchronized with the APK asset.
+     *
+     * Android app updates do not clear filesDir, so checking only whether the cached
+     * file exists can leave an older ONNX model active forever. Compare SHA-256 hashes
+     * and atomically replace the cache only when the packaged asset has changed.
+     */
     private fun copyAsset(assetPath: String, targetName: String): File {
         val target = File(appContext.filesDir, "models/$targetName")
-        if (!target.parentFile!!.exists()) target.parentFile!!.mkdirs()
-        if (!target.exists() || target.length() == 0L) {
-            appContext.assets.open(assetPath).use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+        check(target.parentFile?.mkdirs() == true || target.parentFile?.isDirectory == true) {
+            "모델 캐시 폴더를 만들 수 없습니다: ${target.parent}"
+        }
+
+        fun sha256(file: File): ByteArray {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest()
+        }
+
+        val assetDigest = MessageDigest.getInstance("SHA-256")
+        appContext.assets.open(assetPath).buffered().use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                assetDigest.update(buffer, 0, count)
+            }
+        }
+        val expectedHash = assetDigest.digest()
+        val cacheIsCurrent = target.isFile && target.length() > 0L &&
+            sha256(target).contentEquals(expectedHash)
+
+        if (!cacheIsCurrent) {
+            val temporary = File(target.parentFile, "${target.name}.tmp")
+            if (temporary.exists()) temporary.delete()
+            appContext.assets.open(assetPath).buffered().use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+            }
+
+            if (target.exists() && !target.delete()) {
+                temporary.delete()
+                error("이전 모델 캐시를 교체할 수 없습니다: ${target.absolutePath}")
+            }
+            if (!temporary.renameTo(target)) {
+                temporary.copyTo(target, overwrite = true)
+                temporary.delete()
+            }
+            check(sha256(target).contentEquals(expectedHash)) {
+                "모델 캐시 SHA-256 검증 실패: $assetPath"
+            }
+            val hashText = expectedHash.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            AppLogger.i("ONNX-MODEL", "모델 캐시 갱신 및 SHA-256 검증 완료 · $assetPath · $hashText")
+        } else {
+            AppLogger.d("ONNX-MODEL", "최신 모델 캐시 재사용 · $assetPath")
         }
         return target
     }
