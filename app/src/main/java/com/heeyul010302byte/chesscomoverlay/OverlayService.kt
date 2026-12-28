@@ -74,7 +74,7 @@ class OverlayService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private fun connectCaptureVisibility() {
         OverlayCaptureGate.attach { visible, completed ->
             val applyVisibility = {
-                val visibility = if (visible) View.VISIBLE else View.INVISIBLE
+                val visibility = if (visible) View.VISIBLE else View.GONE
                 analysisView?.visibility = visibility
                 guideView?.visibility = visibility
                 bubbleRoot?.visibility = visibility
