@@ -242,6 +242,8 @@ class ScreenCaptureService : Service() {
                 return
             }
 
+            // Publish the pieces only after the board has passed FEN validation.
+            sendAnalysis(null, "", "기물 인식 완료 · 분석 중", whiteAtBottom, prefsMode, classified.pieces)
             stage = "Stockfish 엔진 분석"
             val fish = stockfish ?: StockfishEngine(this).also {
                 stockfish = it
